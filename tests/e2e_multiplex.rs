@@ -492,6 +492,27 @@ async fn e2e_concurrent_editing_lru10_and_diagnostics_replay() {
         }))
         .await;
 
+    // Ensure agent's didChange reaches the server before editor's disk-reload diff.
+    agent
+        .send(&json!({
+            "jsonrpc": "2.0",
+            "id": 49,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": foo_uri },
+                "position": { "line": 0, "character": 0 }
+            }
+        }))
+        .await;
+    let (agent_hover, _) = agent.wait_response_with_cfg(49, None).await;
+    assert!(
+        agent_hover["result"]["contents"]
+            .as_str()
+            .unwrap()
+            .contains("text=BBBBBB"),
+        "expected agent edit to reach server first: {agent_hover}"
+    );
+
     editor
         .send(&json!({
             "jsonrpc": "2.0",
@@ -1040,5 +1061,75 @@ async fn e2e_copied_shim_binary_autostarts_daemon() {
     assert_eq!(init["result"]["serverInfo"]["name"], "mock-lsp");
 
     client.shutdown_and_exit().await;
+    env.stop_daemon().await;
+}
+
+#[tokio::test]
+async fn e2e_shim_idle_timeout_override() {
+    let env = TestEnv::new("shim_idle");
+    let mock_log = env._root_dir.path.join("mock_shim_idle.jsonl");
+    let real_bin = env.create_mock_wrapper("real", "mymock", &mock_log);
+    let custom_shim = env._root_dir.path.join("shims").join("idle-mock");
+
+    // Default idle_timeout_secs in Config is 30s; override to 2s on this shim.
+    let add_out = env
+        .run_cli(&[
+            "shim",
+            "add",
+            custom_shim.to_str().unwrap(),
+            "--target",
+            real_bin.to_str().unwrap(),
+            "--idle-timeout",
+            "2",
+        ])
+        .await;
+    assert!(
+        add_out.status.success(),
+        "shim add --idle-timeout failed: {}",
+        String::from_utf8_lossy(&add_out.stderr)
+    );
+
+    let list_out = env.run_cli(&["shim", "list"]).await;
+    let list_str = String::from_utf8_lossy(&list_out.stdout);
+    assert!(
+        list_str.contains("idle_timeout=2s"),
+        "expected idle_timeout=2s in shim list: {list_str}"
+    );
+
+    let ws_uri = file_uri(&env.workspace_dir);
+    let mut client = LspTestClient::spawn_direct(&env, &custom_shim).await;
+    client
+        .send(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "rootUri": ws_uri, "capabilities": {} }
+        }))
+        .await;
+    let _ = client.wait_response_with_cfg(1, None).await;
+    client
+        .send(&json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }))
+        .await;
+    client.shutdown_and_exit().await;
+
+    // Sleep 4s (> 2s shim override, well < 30s default) and confirm instance stopped.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let st_out = env.run_cli(&["status", "--json"]).await;
+    let st_json: Value = serde_json::from_slice(&st_out.stdout).unwrap();
+    let empty_instances = st_json
+        .get("instances")
+        .and_then(|v| v.as_array())
+        .is_some_and(|a| a.is_empty());
+    assert!(
+        empty_instances || st_json.get("running") == Some(&json!(false)),
+        "expected LSP instance to stop after 2s shim idle_timeout override, got: {st_json}"
+    );
+
+    let log_str = std::fs::read_to_string(&mock_log).unwrap();
+    assert!(
+        log_str.contains(r#""method":"shutdown""#),
+        "expected graceful shutdown logged: {log_str}"
+    );
+
     env.stop_daemon().await;
 }

@@ -53,6 +53,9 @@ struct ProxyArgs {
     /// Optional config.toml path
     #[arg(long)]
     config: Option<PathBuf>,
+    /// Idle timeout in seconds for this LSP instance (0 = never auto-stop)
+    #[arg(long)]
+    idle_timeout: Option<u64>,
     /// Real language server command and its arguments (after `--`)
     #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
     target: Vec<String>,
@@ -123,6 +126,9 @@ enum ShimAction {
         role: Option<ClientRole>,
         #[arg(long)]
         key: Option<String>,
+        /// Idle timeout in seconds for this LSP instance (0 = never auto-stop)
+        #[arg(long)]
+        idle_timeout: Option<u64>,
         #[arg(long)]
         config: Option<PathBuf>,
     },
@@ -199,6 +205,7 @@ async fn main() -> Result<()> {
                 root: args.root,
                 trace: args.trace,
                 config: args.config,
+                idle_timeout: args.idle_timeout,
                 command,
                 args: rest,
             })
@@ -225,8 +232,17 @@ async fn main() -> Result<()> {
                 target,
                 role,
                 key,
+                idle_timeout,
                 config,
-            } => shim::add_shim(&name, output, target, role, key, config.as_deref()),
+            } => shim::add_shim(
+                &name,
+                output,
+                target,
+                role,
+                key,
+                idle_timeout,
+                config.as_deref(),
+            ),
             ShimAction::List { config } => shim::list_shims(config.as_deref()),
             ShimAction::Remove { name, config } => shim::remove_shim(&name, config.as_deref()),
         },

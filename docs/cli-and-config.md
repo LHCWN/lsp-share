@@ -57,7 +57,7 @@ lsp-share restart <INSTANCE_ID>  # Restart an LSP instance (clients reconnect cl
 Manages transparent `argv[0]` shims for editors or tools whose settings only accept a single executable path (e.g., `"clangd.path"`). By default shims are placed in `~/.lsp-share/bin/` (`%USERPROFILE%\.lsp-share\bin\`), or you can specify any custom path or directory with `-o`/`--output` or a path argument.
 
 ```bash
-lsp-share shim add <NAME_OR_PATH> [-o <OUTPUT_PATH_OR_DIR>] [--target <REAL_BINARY_PATH>] [--role <editor|agent>]
+lsp-share shim add <NAME_OR_PATH> [-o <OUTPUT_PATH_OR_DIR>] [--target <REAL_BINARY_PATH>] [--role <editor|agent>] [--key <ID>] [--idle-timeout <SECS>]
 lsp-share shim list
 lsp-share shim remove <NAME_OR_PATH>
 ```
@@ -146,9 +146,11 @@ idle_timeout_secs = 300
 
 # --- Managed by `lsp-share shim add` ---
 [shims.clangd]
+path = "/Users/dev/.lsp-share/bin/clangd"
 target = "/opt/homebrew/bin/clangd"
 # role = "editor"
 # key = "cpp-main"
+# idle_timeout_secs = 60
 ```
 
 ---

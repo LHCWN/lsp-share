@@ -26,6 +26,7 @@ pub struct ClientJoin {
     pub client_name: Option<String>,
     pub requested_command: String,
     pub matched_by_name: bool,
+    pub idle_timeout_override: Option<u64>,
     pub init_bytes: Vec<u8>,
     pub tx: mpsc::Sender<Vec<u8>>,
 }
@@ -539,6 +540,9 @@ impl ActorState {
 
     fn handle_join_when_running(&mut self, join: ClientJoin) {
         self.idle_since = None;
+        if let Some(t) = join.idle_timeout_override {
+            self.cfg.idle_timeout_secs = t;
+        }
         let cid = join.client_id;
         let (client, orig_id_json) = self.register_client(join);
         self.clients.insert(cid, client);

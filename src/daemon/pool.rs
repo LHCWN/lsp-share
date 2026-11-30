@@ -142,6 +142,7 @@ impl Pool {
                     client_name: client_name.clone(),
                     requested_command: hello.command.clone(),
                     matched_by_name,
+                    idle_timeout_override: hello.idle_timeout_override,
                     init_bytes: init_bytes.clone(),
                     tx: client_tx.clone(),
                 };
@@ -188,7 +189,9 @@ impl Pool {
             launch_args,
             env: hello.env,
             force_utf16: settings.force_utf16,
-            idle_timeout_secs: settings.idle_timeout_secs,
+            idle_timeout_secs: hello
+                .idle_timeout_override
+                .unwrap_or(settings.idle_timeout_secs),
             open_conflict_policy: self.config.documents.open_conflict_policy,
             event_dedup_window_ms: self.config.documents.event_dedup_window_ms,
             trace: self.trace.clone(),
@@ -203,6 +206,7 @@ impl Pool {
             client_name,
             requested_command: hello.command,
             matched_by_name,
+            idle_timeout_override: hello.idle_timeout_override,
             init_bytes,
             tx: client_tx,
         };

@@ -118,6 +118,7 @@ pub fn add_shim(
     target: Option<PathBuf>,
     role: Option<ClientRole>,
     key: Option<String>,
+    idle_timeout: Option<u64>,
     config_override: Option<&Path>,
 ) -> Result<()> {
     let (lookup_name, raw_shim_path, is_default_dir) =
@@ -172,6 +173,7 @@ pub fn add_shim(
             target: resolved_target.clone(),
             role,
             key,
+            idle_timeout_secs: idle_timeout,
         },
     );
     let saved_cfg = cfg.save(config_override)?;
@@ -204,7 +206,7 @@ pub fn list_shims(config_override: Option<&Path>) -> Result<()> {
             "missing-link"
         };
         println!(
-            "{} ({}) -> {} [{}]{}{}",
+            "{} ({}) -> {} [{}]{}{}{}",
             name,
             shim_path.display(),
             sc.target.display(),
@@ -213,6 +215,9 @@ pub fn list_shims(config_override: Option<&Path>) -> Result<()> {
             sc.key
                 .as_deref()
                 .map(|k| format!(" key={k}"))
+                .unwrap_or_default(),
+            sc.idle_timeout_secs
+                .map(|t| format!(" idle_timeout={t}s"))
                 .unwrap_or_default()
         );
     }
@@ -265,17 +270,19 @@ pub async fn run_as_shim(invoked_name: &str, args: Vec<String>) -> Result<()> {
     let cfg = Config::load(None).unwrap_or_default();
     let shim_dir = paths::shim_bin_dir();
 
-    let (command, role, key) = if let Some(sc) = cfg.shims.get(&clean_name) {
+    let (command, role, key, idle_timeout) = if let Some(sc) = cfg.shims.get(&clean_name) {
         (
             sc.target.to_string_lossy().into_owned(),
             sc.role.unwrap_or(ClientRole::Auto),
             sc.key.clone(),
+            sc.idle_timeout_secs,
         )
     } else {
         let resolved = paths::resolve_executable(&clean_name, None, Some(&shim_dir))?;
         (
             resolved.to_string_lossy().into_owned(),
             ClientRole::Auto,
+            None,
             None,
         )
     };
@@ -287,6 +294,7 @@ pub async fn run_as_shim(invoked_name: &str, args: Vec<String>) -> Result<()> {
         root: None,
         trace: None,
         config: None,
+        idle_timeout,
         command,
         args,
     })
