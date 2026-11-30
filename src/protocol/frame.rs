@@ -65,6 +65,8 @@ pub struct HelloPayload {
     pub root_override: Option<String>,
     #[serde(default)]
     pub idle_timeout_override: Option<u64>,
+    #[serde(default)]
+    pub enrich_capabilities_override: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

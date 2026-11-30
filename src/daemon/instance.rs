@@ -59,6 +59,7 @@ pub struct InstanceActorConfig {
     pub launch_args: Vec<String>,
     pub env: std::collections::BTreeMap<String, String>,
     pub force_utf16: bool,
+    pub enrich_capabilities: bool,
     pub idle_timeout_secs: u64,
     pub open_conflict_policy: OpenConflictPolicy,
     pub event_dedup_window_ms: u64,
@@ -1335,7 +1336,11 @@ async fn run_actor(
         queued_joins: Vec::new(),
     };
 
-    let init_params = prepare_init_params(&first_init_bytes, state.cfg.force_utf16);
+    let init_params = prepare_init_params(
+        &first_init_bytes,
+        state.cfg.force_utf16,
+        state.cfg.enrich_capabilities,
+    );
     state.cached_init_params = Some(init_params.clone());
 
     match spawn_lsp_child(&state.cfg).await {
@@ -1540,7 +1545,7 @@ fn infer_role(client_name: Option<&str>) -> ClientRole {
     ClientRole::Agent
 }
 
-fn prepare_init_params(init_bytes: &[u8], force_utf16: bool) -> Value {
+fn prepare_init_params(init_bytes: &[u8], force_utf16: bool, enrich_capabilities: bool) -> Value {
     let mut params = serde_json::from_slice::<Value>(init_bytes)
         .ok()
         .and_then(|v| v.get("params").cloned())
@@ -1601,15 +1606,19 @@ fn prepare_init_params(init_bytes: &[u8], force_utf16: bool) -> Value {
         // Rewrite processId to the daemon's PID so the shared LSP doesn't exit
         // if the first connecting client terminates while other clients remain active.
         obj.insert("processId".to_string(), json!(std::process::id()));
-        let caps = obj.entry("capabilities").or_insert_with(|| json!({}));
-        merge_missing_json(caps, &rich_caps);
-        if force_utf16 {
-            if let Some(caps_obj) = caps.as_object_mut() {
-                let general = caps_obj.entry("general").or_insert_with(|| json!({}));
-                if let Some(gen_obj) = general.as_object_mut() {
-                    gen_obj.insert("positionEncodings".to_string(), json!(["utf-16"]));
+        if enrich_capabilities || force_utf16 {
+            let caps = obj.entry("capabilities").or_insert_with(|| json!({}));
+            if enrich_capabilities {
+                merge_missing_json(caps, &rich_caps);
+            }
+            if force_utf16 {
+                if let Some(caps_obj) = caps.as_object_mut() {
+                    let general = caps_obj.entry("general").or_insert_with(|| json!({}));
+                    if let Some(gen_obj) = general.as_object_mut() {
+                        gen_obj.insert("positionEncodings".to_string(), json!(["utf-16"]));
+                    }
+                    caps_obj.insert("offsetEncoding".to_string(), json!(["utf-16"]));
                 }
-                caps_obj.insert("offsetEncoding".to_string(), json!(["utf-16"]));
             }
         }
     }
@@ -1641,5 +1650,48 @@ fn path_to_file_uri(path: &str) -> String {
         format!("file://{norm}")
     } else {
         format!("file:///{norm}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enrich_capabilities_is_opt_in() {
+        let raw_init = serde_json::to_vec(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "processId": 123,
+                "capabilities": {
+                    "textDocument": {
+                        "publishDiagnostics": {
+                            "tagSupport": { "valueSet": [1, 2] }
+                        }
+                    }
+                }
+            }
+        }))
+        .unwrap();
+
+        let passthrough = prepare_init_params(&raw_init, true, false);
+        assert!(
+            passthrough["capabilities"]["textDocument"]["publishDiagnostics"]
+                .get("relatedInformation")
+                .is_none(),
+            "relatedInformation must not be injected by default"
+        );
+        assert_eq!(
+            passthrough["capabilities"]["general"]["positionEncodings"],
+            json!(["utf-16"])
+        );
+
+        let enriched = prepare_init_params(&raw_init, true, true);
+        assert_eq!(
+            enriched["capabilities"]["textDocument"]["publishDiagnostics"]["relatedInformation"],
+            json!(true)
+        );
     }
 }

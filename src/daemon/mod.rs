@@ -26,6 +26,7 @@ impl Drop for ActiveConnGuard {
 pub async fn run_daemon(
     config_override: Option<&Path>,
     idle_timeout_override: Option<u64>,
+    enrich_capabilities_override: bool,
     log_level_override: Option<&str>,
     trace_override: Option<&Path>,
     foreground: bool,
@@ -41,6 +42,9 @@ pub async fn run_daemon(
         }
         if let Some(t) = idle_timeout_override {
             cmd.arg("--idle-timeout").arg(t.to_string());
+        }
+        if enrich_capabilities_override {
+            cmd.arg("--enrich-capabilities");
         }
         if let Some(l) = log_level_override {
             cmd.arg("--log-level").arg(l);
@@ -60,6 +64,9 @@ pub async fn run_daemon(
     let mut cfg = Config::load(config_override)?;
     if let Some(idle) = idle_timeout_override {
         cfg.daemon.idle_timeout_secs = idle;
+    }
+    if enrich_capabilities_override {
+        cfg.daemon.enrich_capabilities = true;
     }
     if let Some(lvl) = log_level_override {
         cfg.daemon.log_level = lvl.to_string();

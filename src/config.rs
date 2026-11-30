@@ -45,6 +45,7 @@ pub struct DaemonConfig {
     pub idle_timeout_secs: u64,
     pub log_level: String,
     pub trace_file: Option<PathBuf>,
+    pub enrich_capabilities: bool,
 }
 
 impl Default for DaemonConfig {
@@ -53,6 +54,7 @@ impl Default for DaemonConfig {
             idle_timeout_secs: 30,
             log_level: "info".to_string(),
             trace_file: None,
+            enrich_capabilities: false,
         }
     }
 }
@@ -91,6 +93,7 @@ pub struct ServerConfig {
     pub env_key_vars: Vec<String>,
     pub force_utf16: Option<bool>,
     pub idle_timeout_secs: Option<u64>,
+    pub enrich_capabilities: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,6 +107,8 @@ pub struct ShimConfig {
     pub key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle_timeout_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrich_capabilities: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -126,6 +131,7 @@ pub struct EffectiveServerSettings {
     pub env_key_vars: Vec<String>,
     pub force_utf16: bool,
     pub idle_timeout_secs: u64,
+    pub enrich_capabilities: bool,
 }
 
 impl Config {
@@ -182,6 +188,9 @@ impl Config {
         let idle_timeout_secs = user
             .and_then(|u| u.idle_timeout_secs)
             .unwrap_or(self.daemon.idle_timeout_secs);
+        let enrich_capabilities = user
+            .and_then(|u| u.enrich_capabilities)
+            .unwrap_or(self.daemon.enrich_capabilities);
 
         EffectiveServerSettings {
             preferred_binary: user.and_then(|u| u.binary.clone()),
@@ -192,6 +201,7 @@ impl Config {
             env_key_vars,
             force_utf16,
             idle_timeout_secs,
+            enrich_capabilities,
         }
     }
 }
@@ -223,6 +233,7 @@ mod tests {
     fn defaults_use_aggressive_name_matching_and_editor_wins() {
         let cfg = Config::default();
         assert_eq!(cfg.daemon.idle_timeout_secs, 30);
+        assert!(!cfg.daemon.enrich_capabilities);
         assert_eq!(cfg.matching.binary_matching, BinaryMatching::Name);
         assert_eq!(cfg.matching.arg_matching, ArgMatching::Ignore);
         assert_eq!(

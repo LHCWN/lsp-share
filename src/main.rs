@@ -56,6 +56,9 @@ struct ProxyArgs {
     /// Idle timeout in seconds for this LSP instance (0 = never auto-stop)
     #[arg(long)]
     idle_timeout: Option<u64>,
+    /// Merge rich default editor capabilities into the first client's `initialize` request
+    #[arg(long)]
+    enrich_capabilities: bool,
     /// Real language server command and its arguments (after `--`)
     #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
     target: Vec<String>,
@@ -72,6 +75,9 @@ struct DaemonArgs {
     /// Idle timeout in seconds before shutting down unused LSP servers
     #[arg(long)]
     idle_timeout: Option<u64>,
+    /// Merge rich default editor capabilities into `initialize` requests by default
+    #[arg(long)]
+    enrich_capabilities: bool,
     /// Log level (error, warn, info, debug, trace)
     #[arg(long)]
     log_level: Option<String>,
@@ -132,6 +138,9 @@ enum ShimAction {
         /// Idle timeout in seconds for this LSP instance (0 = never auto-stop)
         #[arg(long)]
         idle_timeout: Option<u64>,
+        /// Merge rich default editor capabilities into `initialize` for this shim
+        #[arg(long)]
+        enrich_capabilities: bool,
         #[arg(long)]
         config: Option<PathBuf>,
     },
@@ -209,6 +218,7 @@ async fn main() -> Result<()> {
                 trace: args.trace,
                 config: args.config,
                 idle_timeout: args.idle_timeout,
+                enrich_capabilities: args.enrich_capabilities.then_some(true),
                 command,
                 args: rest,
             })
@@ -219,6 +229,7 @@ async fn main() -> Result<()> {
             daemon::run_daemon(
                 args.config.as_deref(),
                 args.idle_timeout,
+                args.enrich_capabilities,
                 args.log_level.as_deref(),
                 args.trace.as_deref(),
                 args.foreground,
@@ -238,16 +249,18 @@ async fn main() -> Result<()> {
                 role,
                 key,
                 idle_timeout,
+                enrich_capabilities,
                 config,
-            } => shim::add_shim(
-                &name,
+            } => shim::add_shim(shim::AddShimOptions {
+                name: &name,
                 output,
                 target,
                 role,
                 key,
                 idle_timeout,
-                config.as_deref(),
-            ),
+                enrich_capabilities: enrich_capabilities.then_some(true),
+                config_override: config.as_deref(),
+            }),
             ShimAction::List { config } => shim::list_shims(config.as_deref()),
             ShimAction::Remove { name, config } => shim::remove_shim(&name, config.as_deref()),
         },

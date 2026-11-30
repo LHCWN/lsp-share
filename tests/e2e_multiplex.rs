@@ -1184,3 +1184,160 @@ async fn e2e_stop_kills_lsp_proxies_and_daemon() {
         "expected graceful LSP shutdown: {log_str}"
     );
 }
+
+#[tokio::test]
+async fn e2e_real_clangd_preserves_capabilities_unless_enrich_flag() {
+    let clangd_path = Path::new("/usr/bin/clangd");
+    if !clangd_path.exists() {
+        return;
+    }
+
+    let cpp_src = "[[deprecated(\"use newFunc\")]] void oldFunc() {}\nvoid newFunc() {}\nint main() { oldFunc(); return 0; }\n";
+
+    // 1. Default mode (no --enrich-capabilities): clangd must receive client's exact
+    //    publishDiagnostics capabilities (no injected relatedInformation: true) -> 2 diagnostics.
+    {
+        let env = TestEnv::new("clangd_no_enrich");
+        let cpp_file = env.workspace_dir.join("diagnostic.cpp");
+        std::fs::write(&cpp_file, cpp_src).unwrap();
+        let ws_uri = file_uri(&env.workspace_dir);
+        let doc_uri = file_uri(&cpp_file);
+
+        let mut c = LspTestClient::spawn_proxy(&env, "agent", clangd_path, &[]).await;
+        c.send(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "rootUri": ws_uri,
+                "capabilities": {
+                    "textDocument": {
+                        "publishDiagnostics": {
+                            "tagSupport": { "valueSet": [1, 2] }
+                        }
+                    }
+                }
+            }
+        }))
+        .await;
+        let _ = c.wait_response_with_cfg(1, None).await;
+        c.send(&json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }))
+            .await;
+
+        c.send(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": { "uri": doc_uri, "languageId": "cpp", "version": 1, "text": cpp_src }
+            }
+        }))
+        .await;
+
+        let mut diags = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if let Some(msg) = c.recv_timeout(Duration::from_secs(5)).await {
+                if msg.get("method").and_then(|m| m.as_str())
+                    == Some("textDocument/publishDiagnostics")
+                {
+                    if let Some(arr) = msg["params"]["diagnostics"].as_array() {
+                        if !arr.is_empty() {
+                            diags = arr.clone();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            diags.len(),
+            2,
+            "expected 2 flat diagnostics without --enrich-capabilities, got: {diags:?}"
+        );
+        c.shutdown_and_exit().await;
+        env.stop_daemon().await;
+    }
+
+    // 2. With --enrich-capabilities: relatedInformation: true is merged -> clangd folds into 1 diagnostic.
+    {
+        let env = TestEnv::new("clangd_enrich");
+        let cpp_file = env.workspace_dir.join("diagnostic.cpp");
+        std::fs::write(&cpp_file, cpp_src).unwrap();
+        let ws_uri = file_uri(&env.workspace_dir);
+        let doc_uri = file_uri(&cpp_file);
+
+        let mut cmd = Command::new(bin_path());
+        cmd.args([
+            "proxy",
+            "--role",
+            "agent",
+            "--enrich-capabilities",
+            "--",
+            clangd_path.to_str().unwrap(),
+        ]);
+        env.apply_env(&mut cmd);
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = cmd.spawn().unwrap();
+        let mut c = LspTestClient {
+            stdin: child.stdin.take().unwrap(),
+            stdout: BufReader::new(child.stdout.take().unwrap()),
+            child,
+        };
+
+        c.send(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "rootUri": ws_uri,
+                "capabilities": {
+                    "textDocument": {
+                        "publishDiagnostics": {
+                            "tagSupport": { "valueSet": [1, 2] }
+                        }
+                    }
+                }
+            }
+        }))
+        .await;
+        let _ = c.wait_response_with_cfg(1, None).await;
+        c.send(&json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }))
+            .await;
+
+        c.send(&json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": {
+                "textDocument": { "uri": doc_uri, "languageId": "cpp", "version": 1, "text": cpp_src }
+            }
+        }))
+        .await;
+
+        let mut diags = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if let Some(msg) = c.recv_timeout(Duration::from_secs(5)).await {
+                if msg.get("method").and_then(|m| m.as_str())
+                    == Some("textDocument/publishDiagnostics")
+                {
+                    if let Some(arr) = msg["params"]["diagnostics"].as_array() {
+                        if !arr.is_empty() {
+                            diags = arr.clone();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            diags.len(),
+            1,
+            "expected 1 folded diagnostic with --enrich-capabilities, got: {diags:?}"
+        );
+        assert!(diags[0]["relatedInformation"].is_array());
+        c.shutdown_and_exit().await;
+        env.stop_daemon().await;
+    }
+}

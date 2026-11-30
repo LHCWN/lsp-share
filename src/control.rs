@@ -27,6 +27,7 @@ async fn send_control_request(req: ControlRequest) -> Result<Option<ControlRespo
         key_override: None,
         root_override: None,
         idle_timeout_override: None,
+        enrich_capabilities_override: None,
     };
     let hello_bytes = serde_json::to_vec(&hello)?;
     write_ipc_frame(&mut write_half, FrameType::Hello, &hello_bytes).await?;

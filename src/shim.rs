@@ -112,15 +112,28 @@ fn create_shim_link(src_exe: &Path, dst_shim: &Path) -> Result<()> {
     }
 }
 
-pub fn add_shim(
-    name: &str,
-    output: Option<PathBuf>,
-    target: Option<PathBuf>,
-    role: Option<ClientRole>,
-    key: Option<String>,
-    idle_timeout: Option<u64>,
-    config_override: Option<&Path>,
-) -> Result<()> {
+pub struct AddShimOptions<'a> {
+    pub name: &'a str,
+    pub output: Option<PathBuf>,
+    pub target: Option<PathBuf>,
+    pub role: Option<ClientRole>,
+    pub key: Option<String>,
+    pub idle_timeout: Option<u64>,
+    pub enrich_capabilities: Option<bool>,
+    pub config_override: Option<&'a Path>,
+}
+
+pub fn add_shim(opts: AddShimOptions<'_>) -> Result<()> {
+    let AddShimOptions {
+        name,
+        output,
+        target,
+        role,
+        key,
+        idle_timeout,
+        enrich_capabilities,
+        config_override,
+    } = opts;
     let (lookup_name, raw_shim_path, is_default_dir) =
         resolve_shim_destination(name, output.as_deref())?;
 
@@ -174,6 +187,7 @@ pub fn add_shim(
             role,
             key,
             idle_timeout_secs: idle_timeout,
+            enrich_capabilities,
         },
     );
     let saved_cfg = cfg.save(config_override)?;
@@ -206,7 +220,7 @@ pub fn list_shims(config_override: Option<&Path>) -> Result<()> {
             "missing-link"
         };
         println!(
-            "{} ({}) -> {} [{}]{}{}{}",
+            "{} ({}) -> {} [{}]{}{}{}{}",
             name,
             shim_path.display(),
             sc.target.display(),
@@ -218,6 +232,10 @@ pub fn list_shims(config_override: Option<&Path>) -> Result<()> {
                 .unwrap_or_default(),
             sc.idle_timeout_secs
                 .map(|t| format!(" idle_timeout={t}s"))
+                .unwrap_or_default(),
+            sc.enrich_capabilities
+                .filter(|&b| b)
+                .map(|_| " enrich_capabilities=true")
                 .unwrap_or_default()
         );
     }
@@ -270,22 +288,25 @@ pub async fn run_as_shim(invoked_name: &str, args: Vec<String>) -> Result<()> {
     let cfg = Config::load(None).unwrap_or_default();
     let shim_dir = paths::shim_bin_dir();
 
-    let (command, role, key, idle_timeout) = if let Some(sc) = cfg.shims.get(&clean_name) {
-        (
-            sc.target.to_string_lossy().into_owned(),
-            sc.role.unwrap_or(ClientRole::Auto),
-            sc.key.clone(),
-            sc.idle_timeout_secs,
-        )
-    } else {
-        let resolved = paths::resolve_executable(&clean_name, None, Some(&shim_dir))?;
-        (
-            resolved.to_string_lossy().into_owned(),
-            ClientRole::Auto,
-            None,
-            None,
-        )
-    };
+    let (command, role, key, idle_timeout, enrich_capabilities) =
+        if let Some(sc) = cfg.shims.get(&clean_name) {
+            (
+                sc.target.to_string_lossy().into_owned(),
+                sc.role.unwrap_or(ClientRole::Auto),
+                sc.key.clone(),
+                sc.idle_timeout_secs,
+                sc.enrich_capabilities,
+            )
+        } else {
+            let resolved = paths::resolve_executable(&clean_name, None, Some(&shim_dir))?;
+            (
+                resolved.to_string_lossy().into_owned(),
+                ClientRole::Auto,
+                None,
+                None,
+                None,
+            )
+        };
 
     proxy::run_proxy(ProxyOptions {
         role,
@@ -295,6 +316,7 @@ pub async fn run_as_shim(invoked_name: &str, args: Vec<String>) -> Result<()> {
         trace: None,
         config: None,
         idle_timeout,
+        enrich_capabilities,
         command,
         args,
     })

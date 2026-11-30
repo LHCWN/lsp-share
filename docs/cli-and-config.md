@@ -57,7 +57,7 @@ lsp-share restart <INSTANCE_ID>  # Restart an LSP instance (clients reconnect cl
 Manages transparent `argv[0]` shims for editors or tools whose settings only accept a single executable path (e.g., `"clangd.path"`). By default shims are placed in `~/.lsp-share/bin/` (`%USERPROFILE%\.lsp-share\bin\`), or you can specify any custom path or directory with `-o`/`--output` or a path argument.
 
 ```bash
-lsp-share shim add <NAME_OR_PATH> [-o <OUTPUT_PATH_OR_DIR>] [--target <REAL_BINARY_PATH>] [--role <editor|agent>] [--key <ID>] [--idle-timeout <SECS>]
+lsp-share shim add <NAME_OR_PATH> [-o <OUTPUT_PATH_OR_DIR>] [--target <REAL_BINARY_PATH>] [--role <editor|agent>] [--key <ID>] [--idle-timeout <SECS>] [--enrich-capabilities]
 lsp-share shim list
 lsp-share shim remove <NAME_OR_PATH>
 ```
@@ -97,6 +97,8 @@ When `lsp-share` starts, it inspects its own invoked filename (`argv[0]`):
 [daemon]
 # Keep an LSP server warm after its last client disconnects (0 = never auto-stop)
 idle_timeout_secs = 30
+# Merge rich editor default capabilities into first client's `initialize` (default: false)
+enrich_capabilities = false
 # Log level: error | warn | info | debug | trace
 log_level = "info"
 # Optional global JSONL wire-tap log for debugging custom LSP clients

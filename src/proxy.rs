@@ -19,6 +19,7 @@ pub struct ProxyOptions {
     pub trace: Option<PathBuf>,
     pub config: Option<PathBuf>,
     pub idle_timeout: Option<u64>,
+    pub enrich_capabilities: Option<bool>,
     pub command: String,
     pub args: Vec<String>,
 }
@@ -85,6 +86,7 @@ pub async fn run_proxy(opts: ProxyOptions) -> Result<()> {
         key_override: opts.key.clone(),
         root_override: opts.root.clone(),
         idle_timeout_override: opts.idle_timeout,
+        enrich_capabilities_override: opts.enrich_capabilities,
     };
 
     let hello_bytes = serde_json::to_vec(&hello).context("failed to serialize HELLO")?;

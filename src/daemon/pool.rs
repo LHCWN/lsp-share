@@ -189,6 +189,9 @@ impl Pool {
             launch_args,
             env: hello.env,
             force_utf16: settings.force_utf16,
+            enrich_capabilities: hello
+                .enrich_capabilities_override
+                .unwrap_or(settings.enrich_capabilities),
             idle_timeout_secs: hello
                 .idle_timeout_override
                 .unwrap_or(settings.idle_timeout_secs),

@@ -58,12 +58,12 @@ Then configure `"clangd.path"` to point to your shim path (e.g. `~/.lsp-share/bi
 
 ## CLI Commands
 
-- `lsp-share proxy [--role auto|editor|agent] [--match-by name|canonical_path] [--key <id>] [--root <dir>] [--idle-timeout <secs>] -- <cmd> [args...]`
-- `lsp-share daemon [--foreground] [--idle-timeout <secs>] [--trace <file.jsonl>]`
+- `lsp-share proxy [--role auto|editor|agent] [--match-by name|canonical_path] [--key <id>] [--root <dir>] [--idle-timeout <secs>] [--enrich-capabilities] -- <cmd> [args...]`
+- `lsp-share daemon [--foreground] [--idle-timeout <secs>] [--enrich-capabilities] [--trace <file.jsonl>]`
 - `lsp-share status [--json]`
 - `lsp-share stop [<instance_id> | --keep-daemon]`
 - `lsp-share restart <instance_id>`
-- `lsp-share shim add <name_or_path> [-o <path>] [--target <bin>] [--role auto|editor|agent] [--key <id>] [--idle-timeout <secs>]`
+- `lsp-share shim add <name_or_path> [-o <path>] [--target <bin>] [--role auto|editor|agent] [--key <id>] [--idle-timeout <secs>] [--enrich-capabilities]`
 - `lsp-share shim list | remove <name_or_path>`
 
 ## Documentation
