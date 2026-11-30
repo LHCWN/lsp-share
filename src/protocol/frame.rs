@@ -87,6 +87,8 @@ pub enum ControlRequest {
         all: bool,
         #[serde(default)]
         daemon: bool,
+        #[serde(default)]
+        keep_daemon: bool,
     },
     Restart {
         instance_id: String,

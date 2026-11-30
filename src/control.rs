@@ -122,11 +122,17 @@ pub async fn run_status(json_output: bool) -> Result<()> {
     }
 }
 
-pub async fn run_stop(instance_id: Option<String>, all: bool, daemon: bool) -> Result<()> {
+pub async fn run_stop(
+    instance_id: Option<String>,
+    all: bool,
+    daemon: bool,
+    keep_daemon: bool,
+) -> Result<()> {
     match send_control_request(ControlRequest::Stop {
         instance_id,
         all,
         daemon,
+        keep_daemon,
     })
     .await?
     {

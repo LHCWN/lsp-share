@@ -89,14 +89,17 @@ struct StatusArgs {
 
 #[derive(Args)]
 struct StopArgs {
-    /// Specific instance ID to stop
+    /// Specific instance ID to stop (if omitted, stops all instances and the daemon)
     instance_id: Option<String>,
-    /// Stop all running LSP instances
+    /// Stop all running LSP instances (also stops the daemon unless --keep-daemon is set)
     #[arg(long)]
     all: bool,
-    /// Stop all LSP instances and shut down the daemon
+    /// Stop all LSP instances and shut down the daemon (default when no instance ID is given)
     #[arg(long)]
     daemon: bool,
+    /// Keep the background daemon running after stopping all LSP instances
+    #[arg(long)]
+    keep_daemon: bool,
 }
 
 #[derive(Args)]
@@ -223,7 +226,9 @@ async fn main() -> Result<()> {
             .await
         }
         Commands::Status(args) => control::run_status(args.json).await,
-        Commands::Stop(args) => control::run_stop(args.instance_id, args.all, args.daemon).await,
+        Commands::Stop(args) => {
+            control::run_stop(args.instance_id, args.all, args.daemon, args.keep_daemon).await
+        }
         Commands::Restart(args) => control::run_restart(args.instance_id).await,
         Commands::Shim(args) => match args.action {
             ShimAction::Add {

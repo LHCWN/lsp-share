@@ -47,9 +47,9 @@ pyright#c3d4    pyright  /Users/dev/my-repo        18502  1 (0e,1a) 6         ac
 
 ### `lsp-share stop` / `lsp-share restart`
 ```bash
-lsp-share stop <INSTANCE_ID>     # Gracefully shut down one LSP instance
-lsp-share stop --all             # Shut down all LSP instances (keep daemon running)
-lsp-share stop --daemon          # Gracefully shut down all LSPs and exit daemon
+lsp-share stop                   # Gracefully shut down all LSPs, connected proxies/shims, and the daemon
+lsp-share stop <INSTANCE_ID>     # Gracefully shut down one LSP instance and its connected proxies
+lsp-share stop --keep-daemon     # Shut down all LSP instances while keeping the daemon running
 lsp-share restart <INSTANCE_ID>  # Restart an LSP instance (clients reconnect cleanly)
 ```
 

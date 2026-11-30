@@ -79,56 +79,67 @@ async fn handle_control_session(
         if ft != FrameType::ControlReq {
             continue;
         }
-        let resp = match serde_json::from_slice::<ControlRequest>(&buf) {
-            Ok(ControlRequest::Status) => ControlResponse::Status(pool.status().await),
+        let (resp, should_shutdown_daemon) = match serde_json::from_slice::<ControlRequest>(&buf) {
+            Ok(ControlRequest::Status) => (ControlResponse::Status(pool.status().await), false),
             Ok(ControlRequest::Stop {
                 instance_id,
-                all,
+                all: _,
                 daemon,
+                keep_daemon,
             }) => {
-                if daemon {
-                    let count = pool.stop_all().await;
-                    let _ = shutdown_tx.send(true);
-                    ControlResponse::Ok {
-                        message: format!("stopped {count} instance(s); daemon shutting down"),
-                    }
-                } else if all {
-                    let count = pool.stop_all().await;
-                    ControlResponse::Ok {
-                        message: format!("stopped {count} instance(s)"),
-                    }
-                } else if let Some(id) = instance_id {
+                if let Some(id) = instance_id.filter(|_| !daemon) {
                     match pool.stop_instance(&id).await {
-                        Ok(msg) => ControlResponse::Ok { message: msg },
-                        Err(e) => ControlResponse::Error {
-                            message: format!("{e:#}"),
-                        },
+                        Ok(msg) => (ControlResponse::Ok { message: msg }, false),
+                        Err(e) => (
+                            ControlResponse::Error {
+                                message: format!("{e:#}"),
+                            },
+                            false,
+                        ),
                     }
                 } else {
-                    ControlResponse::Error {
-                        message: "specify an instance ID, --all, or --daemon".to_string(),
-                    }
+                    let count = pool.stop_all().await;
+                    let shutdown = daemon || !keep_daemon;
+                    let message = if shutdown {
+                        format!("stopped {count} instance(s); daemon shutting down")
+                    } else {
+                        format!("stopped {count} instance(s)")
+                    };
+                    (ControlResponse::Ok { message }, shutdown)
                 }
             }
             Ok(ControlRequest::Restart { instance_id }) => {
                 match pool.restart_instance(&instance_id).await {
-                    Ok(msg) => ControlResponse::Ok { message: msg },
-                    Err(e) => ControlResponse::Error {
-                        message: format!("{e:#}"),
-                    },
+                    Ok(msg) => (ControlResponse::Ok { message: msg }, false),
+                    Err(e) => (
+                        ControlResponse::Error {
+                            message: format!("{e:#}"),
+                        },
+                        false,
+                    ),
                 }
             }
-            Err(e) => ControlResponse::Error {
-                message: format!("invalid control request: {e}"),
-            },
+            Err(e) => (
+                ControlResponse::Error {
+                    message: format!("invalid control request: {e}"),
+                },
+                false,
+            ),
         };
         if let Ok(bytes) = serde_json::to_vec(&resp) {
             if write_ipc_frame(&mut write_half, FrameType::ControlResp, &bytes)
                 .await
                 .is_err()
             {
+                if should_shutdown_daemon {
+                    let _ = shutdown_tx.send(true);
+                }
                 break;
             }
+        }
+        if should_shutdown_daemon {
+            let _ = shutdown_tx.send(true);
+            break;
         }
     }
 }
@@ -150,7 +161,7 @@ async fn handle_lsp_session(
     };
 
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(512);
-    let writer_task = tokio::spawn(async move {
+    let mut writer_task = tokio::spawn(async move {
         while let Some(msg) = out_rx.recv().await {
             if write_ipc_frame(&mut write_half, FrameType::LspMessage, &msg)
                 .await
@@ -169,24 +180,42 @@ async fn handle_lsp_session(
         return;
     };
 
-    while let Ok(Some(ft)) = read_ipc_frame(&mut read_half, &mut buf).await {
-        if ft != FrameType::LspMessage {
-            continue;
-        }
-        if actor_tx
-            .send(ActorCmd::ClientMessage {
-                client_id,
-                payload: buf.clone(),
-            })
-            .await
-            .is_err()
-        {
-            break;
+    let mut writer_finished = false;
+    loop {
+        tokio::select! {
+            res = read_ipc_frame(&mut read_half, &mut buf) => {
+                match res {
+                    Ok(Some(FrameType::LspMessage)) => {
+                        if actor_tx
+                            .send(ActorCmd::ClientMessage {
+                                client_id,
+                                payload: buf.clone(),
+                            })
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Ok(Some(_)) => continue,
+                    Ok(None) | Err(_) => break,
+                }
+            }
+            _ = &mut writer_task => {
+                writer_finished = true;
+                break;
+            }
         }
     }
 
     let _ = actor_tx
         .send(ActorCmd::ClientDisconnect { client_id })
         .await;
-    let _ = writer_task.await;
+    if !writer_finished
+        && tokio::time::timeout(std::time::Duration::from_millis(200), &mut writer_task)
+            .await
+            .is_err()
+    {
+        writer_task.abort();
+    }
 }

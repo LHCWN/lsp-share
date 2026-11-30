@@ -1133,3 +1133,54 @@ async fn e2e_shim_idle_timeout_override() {
 
     env.stop_daemon().await;
 }
+
+#[tokio::test]
+async fn e2e_stop_kills_lsp_proxies_and_daemon() {
+    let env = TestEnv::new("stop_all");
+    let mock_log = env._root_dir.path.join("mock_stop_all.jsonl");
+    let bin = env.create_mock_wrapper("bin", "mock-server", &mock_log);
+    let ws_uri = file_uri(&env.workspace_dir);
+
+    let mut client = LspTestClient::spawn_proxy(&env, "editor", &bin, &[]).await;
+    client
+        .send(&json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": { "rootUri": ws_uri, "capabilities": {} }
+        }))
+        .await;
+    let _ = client.wait_response_with_cfg(1, None).await;
+    client
+        .send(&json!({ "jsonrpc": "2.0", "method": "initialized", "params": {} }))
+        .await;
+
+    // Keep client.stdin open (simulating a live IDE/agent process attached to the proxy)
+    let _kept_stdin = client.stdin;
+
+    // Bare `lsp-share stop` must shut down the LSP, disconnect & exit the proxy, and stop the daemon.
+    let stop_out = env.run_cli(&["stop"]).await;
+    assert!(
+        stop_out.status.success(),
+        "bare stop failed: {}",
+        String::from_utf8_lossy(&stop_out.stderr)
+    );
+
+    let proxy_status = tokio::time::timeout(Duration::from_secs(3), client.child.wait())
+        .await
+        .expect("proxy process remained alive after `lsp-share stop`")
+        .unwrap();
+    assert!(proxy_status.success());
+    drop(_kept_stdin);
+
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let st_out = env.run_cli(&["status", "--json"]).await;
+    let st_json: Value = serde_json::from_slice(&st_out.stdout).unwrap();
+    assert_eq!(st_json["running"], false, "daemon still running: {st_json}");
+
+    let log_str = std::fs::read_to_string(&mock_log).unwrap();
+    assert!(
+        log_str.contains(r#""method":"shutdown""#),
+        "expected graceful LSP shutdown: {log_str}"
+    );
+}
