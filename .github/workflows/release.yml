@@ -26,22 +26,30 @@ jobs:
             target: x86_64-pc-windows-msvc
             archive: zip
             run_tests: true
+            rustflags: "-C target-feature=+crt-static"
+          - os: windows-latest
+            target: aarch64-pc-windows-msvc
+            archive: zip
+            run_tests: false
+            rustflags: "-C target-feature=+crt-static"
           - os: macos-latest
             target: aarch64-apple-darwin
             archive: tar.gz
             run_tests: true
+            rustflags: ""
           - os: macos-latest
             target: x86_64-apple-darwin
             archive: tar.gz
             run_tests: false
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            archive: tar.gz
-            run_tests: true
+            rustflags: ""
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             archive: tar.gz
-            run_tests: false
+            run_tests: true
+            rustflags: "-C target-feature=+crt-static"
+
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
 
     steps:
       - name: Checkout repository
@@ -66,6 +74,13 @@ jobs:
       - name: Build release binary
         shell: bash
         run: cargo build --release --locked --target "${{ matrix.target }}"
+
+      - name: Verify Linux binary is statically linked
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        shell: bash
+        run: |
+          file "target/${{ matrix.target }}/release/lsp-share"
+          file "target/${{ matrix.target }}/release/lsp-share" | grep -Eq "statically linked|static-pie linked"
 
       - name: Package Windows archive
         if: matrix.archive == 'zip'
