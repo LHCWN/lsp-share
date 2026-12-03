@@ -45,18 +45,8 @@ pub fn runtime_dir() -> PathBuf {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(unix)]
     {
-        PathBuf::from(format!("/tmp/lsp-share-{}", current_uid()))
-    }
-
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR") {
-            if !xdg.trim().is_empty() {
-                return PathBuf::from(xdg).join("lsp-share");
-            }
-        }
         PathBuf::from(format!("/tmp/lsp-share-{}", current_uid()))
     }
 
@@ -580,5 +570,16 @@ mod tests {
             normalize_workspace_root(None, Some(&params_no_wf), "/tmp/cwd"),
             "/tmp/root-uri"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn default_unix_runtime_dir_uses_tmp_uid() {
+        if std::env::var_os("LSP_SHARE_RUNTIME_DIR").is_none() {
+            assert_eq!(
+                runtime_dir(),
+                PathBuf::from(format!("/tmp/lsp-share-{}", current_uid()))
+            );
+        }
     }
 }

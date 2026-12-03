@@ -41,7 +41,7 @@ Clients locate the daemon **without scanning system processes** and **without al
 
 | Platform | IPC Mechanism | Endpoint Path | Notes |
 |---|---|---|---|
-| **Linux** | Unix Domain Socket | `$XDG_RUNTIME_DIR/lsp-share/daemon.sock` (fallback: `/tmp/lsp-share-<uid>/daemon.sock`) | Parent directory created with `0700` permissions for per-user isolation. |
+| **Linux** | Unix Domain Socket | `/tmp/lsp-share-<uid>/daemon.sock` | Ignores `XDG_RUNTIME_DIR` so desktop IDE sessions and stripped-env agents/MCP runners share one daemon; `0700` dir permissions (`LSP_SHARE_RUNTIME_DIR` / `LSP_SHARE_SOCKET` overrides supported). |
 | **macOS** | Unix Domain Socket | `/tmp/lsp-share-<uid>/daemon.sock` | Short path guarantees staying well below macOS's 104-byte `sun_path` limit; directory permissions `0700`. |
 | **Windows** | Named Pipe | `\\.\pipe\lsp-share-<user-sid>` | Native `tokio::net::windows::named_pipe`. Kernel cleans up pipe automatically on crash; zero stale-file issues. |
 
