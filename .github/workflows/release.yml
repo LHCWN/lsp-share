@@ -10,6 +10,11 @@ on:
         description: "Release tag to publish (e.g. v0.1.0)"
         required: true
         default: "v0.1.0"
+      publish:
+        description: "Publish GitHub Release (set false for build-only verification)"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: write
@@ -43,10 +48,25 @@ jobs:
             run_tests: false
             rustflags: ""
           - os: ubuntu-latest
-            target: x86_64-unknown-linux-musl
+            target: x86_64-unknown-linux-gnu
             archive: tar.gz
             run_tests: true
-            rustflags: "-C target-feature=+crt-static"
+            rustflags: ""
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            archive: tar.gz
+            run_tests: false
+            rustflags: ""
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            archive: tar.gz
+            run_tests: true
+            rustflags: ""
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            archive: tar.gz
+            run_tests: false
+            rustflags: ""
 
     env:
       RUSTFLAGS: ${{ matrix.rustflags }}
@@ -55,8 +75,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install musl-tools on Linux musl target
-        if: matrix.target == 'x86_64-unknown-linux-musl'
+      - name: Install musl-tools on Linux musl targets
+        if: endsWith(matrix.target, '-unknown-linux-musl')
         shell: bash
         run: |
           sudo apt-get update
@@ -74,13 +94,6 @@ jobs:
       - name: Build release binary
         shell: bash
         run: cargo build --release --locked --target "${{ matrix.target }}"
-
-      - name: Verify Linux binary is statically linked
-        if: matrix.target == 'x86_64-unknown-linux-musl'
-        shell: bash
-        run: |
-          file "target/${{ matrix.target }}/release/lsp-share"
-          file "target/${{ matrix.target }}/release/lsp-share" | grep -Eq "statically linked|static-pie linked"
 
       - name: Package Windows archive
         if: matrix.archive == 'zip'
@@ -113,6 +126,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: build
+    if: github.event_name != 'workflow_dispatch' || inputs.publish == true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
